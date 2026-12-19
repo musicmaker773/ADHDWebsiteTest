@@ -90,10 +90,26 @@ function createServer({ apiKey = process.env.OPENAI_API_KEY, model = process.env
     };
     const pathname = new URL(request.url, 'http://localhost').pathname;
     if (pathname === '/api/breakdown') {
-      if (request.method !== 'POST') return json(405, { error: 'Use POST to create steps.' });
-      if (request.headers.origin && request.headers.origin !== `http://${request.headers.host}` && request.headers.origin !== `https://${request.headers.host}`) {
-        return json(403, { error: 'Request origin is not allowed.' });
+      const origin = request.headers.origin;
+      const mobileOrigins = new Set(['capacitor://localhost', 'https://localhost']);
+      const mobileAllowed = process.env.ENABLE_MOBILE_API === 'true' && mobileOrigins.has(origin);
+      response.setHeader('Vary', 'Origin');
+      const sameOrigin = !origin || origin === `http://${request.headers.host}` || origin === `https://${request.headers.host}`;
+      if (!sameOrigin && !mobileAllowed) {
+        return json(403, { error: mobileOrigins.has(origin)
+          ? 'Mobile API access is disabled on the server. Set ENABLE_MOBILE_API=true on the hosted backend.'
+          : 'Request origin is not allowed.' });
       }
+      if (mobileAllowed) {
+        response.setHeader('Access-Control-Allow-Origin', origin);
+        response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+        response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      }
+      if (request.method === 'OPTIONS' && mobileAllowed) {
+        response.writeHead(204);
+        return response.end();
+      }
+      if (request.method !== 'POST') return json(405, { error: 'Use POST to create steps.' });
       let body = '';
       try {
         for await (const chunk of request) {
